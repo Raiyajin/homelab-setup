@@ -12,7 +12,7 @@ dependencies:
   - name: kube-prometheus-stack
     alias: promstack
     repository: oci://ghcr.io/prometheus-community/charts
-    version: 94.5.0
+    version: 96.2.1
 
   - name: loki
     repository: oci://ghcr.io/grafana-community/helm-charts
