@@ -163,6 +163,21 @@ gateway:
             matchLabels:
               kubernetes.io/metadata.name: lol-draft
 
+    - name: gymbro-https
+      protocol: HTTPS
+      port: 443
+      hostname: "gymbro.homelab.internal"
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - name: gymbro-tls-secret
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: gymbro
+
     - name: argo-workflows-https
       protocol: HTTPS
       port: 443

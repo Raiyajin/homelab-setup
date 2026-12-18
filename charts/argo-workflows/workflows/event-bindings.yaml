@@ -82,3 +82,45 @@ spec:
       - name: sha
         valueFrom:
           event: payload.after
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gymbro-ci
+  namespace: argo
+spec:
+  event:
+    # Same-repo PRs only: fork code must never run with the GitHub token
+    selector: >-
+      metadata["x-github-event"] == ["pull_request"]
+      && payload.repository.full_name == "Raiyajin/gymbro"
+      && payload.action in ["opened", "synchronize", "reopened"]
+      && payload.pull_request.head.repo.full_name == "Raiyajin/gymbro"
+  submit:
+    workflowTemplateRef:
+      name: gymbro-ci
+    arguments:
+      parameters:
+      - name: sha
+        valueFrom:
+          event: payload.pull_request.head.sha
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gymbro-release
+  namespace: argo
+spec:
+  event:
+    selector: >-
+      metadata["x-github-event"] == ["push"]
+      && payload.repository.full_name == "Raiyajin/gymbro"
+      && payload.ref == "refs/heads/main"
+  submit:
+    workflowTemplateRef:
+      name: gymbro-release
+    arguments:
+      parameters:
+      - name: sha
+        valueFrom:
+          event: payload.after

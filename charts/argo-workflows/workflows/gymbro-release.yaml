@@ -1,0 +1,91 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: gymbro-release
+  namespace: argo
+spec:
+  serviceAccountName: argo-workflow
+  entrypoint: release
+  # Two quick merges must not race on the deploy commit
+  synchronization:
+    mutexes:
+    - name: gymbro-release
+  onExit: report
+  arguments:
+    parameters:
+    - name: sha
+  templates:
+  - name: release
+    steps:
+    - - name: backend
+        templateRef: {name: gymbro-ci, template: backend}
+    - - name: image
+        template: image
+    - - name: deploy
+        template: deploy
+
+  - name: report
+    steps:
+    - - name: status
+        templateRef: {name: github-status, template: set}
+        arguments:
+          parameters:
+          - {name: repo, value: Raiyajin/gymbro}
+          - {name: sha, value: "{{workflow.parameters.sha}}"}
+          - {name: context, value: Release}
+          - {name: state, value: "{{workflow.status}}"}
+
+  # kaniko: no Docker daemon and no privileges, so it runs under the default `baseline` Pod Security
+  - name: image
+    inputs:
+      artifacts:
+      - name: source
+        # kaniko runs RUN steps in its own filesystem: a context at /src would shadow the Dockerfile's WORKDIR /src
+        path: /kaniko/build-context
+        git:
+          repo: https://github.com/Raiyajin/gymbro.git
+          revision: "{{workflow.parameters.sha}}"
+          usernameSecret: {name: github-pat, key: username}
+          passwordSecret: {name: github-pat, key: token}
+    container:
+      image: martizih/kaniko:v1.29.0-debug
+      env:
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef: {name: github-pat, key: token}
+      command: [sh, -euc]
+      args:
+      - |
+        auth=$(printf 'Raiyajin:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+        printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$auth" > /kaniko/.docker/config.json
+        # --cache reuses the cargo dependency layer while Cargo.lock is unchanged
+        /kaniko/executor \
+          --context=dir:///kaniko/build-context \
+          --dockerfile=/kaniko/build-context/Dockerfile \
+          --cache=true \
+          --cache-repo=ghcr.io/raiyajin/gymbro/cache \
+          --destination=ghcr.io/raiyajin/gymbro:{{workflow.parameters.sha}} \
+          --destination=ghcr.io/raiyajin/gymbro:latest
+      resources:
+        requests: {cpu: 500m, memory: 2Gi}
+        limits: {memory: 5Gi}
+
+  # GitOps deploy: Argo CD syncs homelab-argo-apps after this commit
+  - name: deploy
+    container:
+      image: alpine/git:v2.49.1
+      env:
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef: {name: github-pat, key: token}
+      command: [sh, -euc]
+      args:
+      - |
+        git clone --depth 1 "https://Raiyajin:${GITHUB_TOKEN}@github.com/Raiyajin/homelab-argo-apps.git" /repo
+        cd /repo
+        # apps/gymbro/values.yaml has a single 4-space indented `tag:` line (gymbro.image.tag)
+        sed -i -E 's/^(    tag: ).*/\1"{{workflow.parameters.sha}}"/' apps/gymbro/values.yaml
+        git diff --quiet && { echo "already deployed"; exit 0; }
+        git -c user.name=argo-workflows -c user.email=noreply@github.com \
+          commit -am "chore(gymbro): deploy $(echo {{workflow.parameters.sha}} | cut -c1-7)"
+        git push
