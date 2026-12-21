@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# gymbro (Android app, Raiyajin/gymbro): logs in through a Custom Tab with PKCE and the gymbro://callback redirect,
+# then calls gymbro.homelab.internal with `Authorization: Bearer`. The backend validates the JWT itself against this
+# provider's JWKS (no proxy outpost). Public client: no secret. Login has no Discord button: the provider uses its own
+# authentication flow, a copy of the default one whose identification stage has no sources.
+version: 1
+metadata:
+  name: homelab gymbro
+entries:
+  - model: authentik_core.group
+    id: gymbro-users
+    identifiers:
+      name: gymbro-users
+    attrs:
+      users:
+        - !Find [authentik_core.user, [username, rayan]]
+
+  # Same as default-authentication-identification, minus the Discord source
+  - model: authentik_stages_identification.identificationstage
+    id: gymbro-identification
+    identifiers:
+      name: gymbro-authentication-identification
+    attrs:
+      user_fields:
+        - username
+        - email
+      sources: []
+
+  - model: authentik_flows.flow
+    id: gymbro-authentication
+    identifiers:
+      slug: gymbro-authentication
+    attrs:
+      name: gymbro login
+      title: Welcome to gymbro
+      designation: authentication
+
+  # Reuses the default password, MFA and login stages
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf gymbro-authentication
+      stage: !KeyOf gymbro-identification
+    attrs:
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf gymbro-authentication
+      stage: !Find [authentik_stages_password.passwordstage, [name, default-authentication-password]]
+    attrs:
+      order: 20
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf gymbro-authentication
+      stage: !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
+    attrs:
+      order: 30
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf gymbro-authentication
+      stage: !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
+    attrs:
+      order: 100
+
+  - model: authentik_providers_oauth2.oauth2provider
+    id: gymbro-provider
+    identifiers:
+      name: gymbro
+    attrs:
+      authentication_flow: !KeyOf gymbro-authentication
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      client_type: public
+      client_id: gymbro
+      grant_types:
+        - authorization_code
+        - refresh_token
+      redirect_uris:
+        - matching_mode: strict
+          url: gymbro://callback
+          redirect_uri_type: authorization
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+      # RS256: the backend verifies with the public key from /application/o/gymbro/jwks/
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=10
+      # the phone works offline for days; leaving gymbro-users takes effect at the next refresh
+      refresh_token_validity: days=30
+
+  - model: authentik_core.application
+    id: gymbro-app
+    identifiers:
+      slug: gymbro
+    attrs:
+      name: gymbro
+      provider: !KeyOf gymbro-provider
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf gymbro-app
+      group: !KeyOf gymbro-users
+    attrs:
+      order: 0
