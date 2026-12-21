@@ -1,0 +1,73 @@
+# Signed APK on v* tags, attached to a GitHub release (gymbro decision 33). Sideloaded on the phone.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: gymbro-apk
+  namespace: argo
+spec:
+  serviceAccountName: argo-workflow
+  entrypoint: apk
+  arguments:
+    parameters:
+    - name: sha
+    - name: ref
+  templates:
+  - name: apk
+    steps:
+    - - name: test
+        templateRef: {name: gymbro-ci, template: android}
+    - - name: build
+        template: build
+
+  - name: build
+    inputs:
+      artifacts:
+      - name: source
+        path: /src
+        git:
+          repo: https://github.com/Raiyajin/gymbro.git
+          revision: "{{workflow.parameters.sha}}"
+          usernameSecret: {name: github-pat, key: username}
+          passwordSecret: {name: github-pat, key: token}
+    container:
+      image: ghcr.io/cirruslabs/android-sdk:35
+      workingDir: /src/android
+      env:
+      - name: REF
+        value: "{{workflow.parameters.ref}}"
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef: {name: github-pat, key: token}
+      - name: KEYSTORE_B64
+        valueFrom:
+          secretKeyRef: {name: gymbro-apk-signing, key: keystore_b64}
+      - name: GYMBRO_KEYSTORE_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: gymbro-apk-signing, key: password}
+      command: [bash, -euo, pipefail, -c]
+      args:
+      - |
+        echo "$KEYSTORE_B64" | base64 -d > /tmp/release.p12
+        export GYMBRO_KEYSTORE=/tmp/release.p12 GYMBRO_KEY_ALIAS=gymbro GYMBRO_KEY_PASSWORD="$GYMBRO_KEYSTORE_PASSWORD"
+        TAG="${REF#refs/tags/}"
+        version="${TAG#v}"
+        # minutes since epoch: always grows, so every release installs over the previous one
+        code=$(( $(date +%s) / 60 ))
+        ./gradlew --no-daemon -q :app:assembleRelease -PversionName="$version" -PversionCode="$code"
+        apk=app/build/outputs/apk/release/app-release.apk
+        "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$apk" | grep "Signer #1 certificate DN"
+
+        api=https://api.github.com/repos/Raiyajin/gymbro
+        auth="Authorization: Bearer $GITHUB_TOKEN"
+        # re-running for the same tag reuses its release
+        id=$(curl -fsS -H "$auth" "$api/releases/tags/$TAG" | jq -r .id || true)
+        if [ -z "$id" ]; then
+          id=$(jq -n --arg t "$TAG" --arg n "gymbro $version" '{tag_name: $t, name: $n, generate_release_notes: true}' \
+            | curl -fsS -H "$auth" -d @- "$api/releases" | jq -r .id)
+        fi
+        curl -fsS -H "$auth" -H "Content-Type: application/vnd.android.package-archive" --data-binary @"$apk" \
+          "https://uploads.github.com/repos/Raiyajin/gymbro/releases/$id/assets?name=gymbro-$version.apk" >/dev/null
+        echo "attached gymbro-$version.apk (versionCode $code) to release $TAG"
+      resources:
+        requests: {cpu: "1", memory: 3Gi}
+        limits: {memory: 6Gi}

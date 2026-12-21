@@ -24,6 +24,8 @@ spec:
           - {name: state, value: pending}
     - - name: backend
         template: backend
+      - name: android
+        template: android
 
   - name: report
     steps:
@@ -60,3 +62,24 @@ spec:
       resources:
         requests: {cpu: "1", memory: 2Gi}
         limits: {memory: 4Gi}
+
+  # Unit tests (sync logic, timer state) and lint; also used by gymbro-apk
+  - name: android
+    inputs:
+      artifacts:
+      - name: source
+        path: /src
+        git:
+          repo: https://github.com/Raiyajin/gymbro.git
+          revision: "{{workflow.parameters.sha}}"
+          usernameSecret: {name: github-pat, key: username}
+          passwordSecret: {name: github-pat, key: token}
+    container:
+      image: ghcr.io/cirruslabs/android-sdk:35
+      workingDir: /src/android
+      command: [sh, -euc]
+      args:
+      - ./gradlew --no-daemon -q :app:testDebugUnitTest :app:lintDebug
+      resources:
+        requests: {cpu: "1", memory: 3Gi}
+        limits: {memory: 6Gi}

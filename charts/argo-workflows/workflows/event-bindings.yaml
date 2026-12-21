@@ -124,3 +124,27 @@ spec:
       - name: sha
         valueFrom:
           event: payload.after
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gymbro-apk
+  namespace: argo
+spec:
+  event:
+    selector: >-
+      metadata["x-github-event"] == ["push"]
+      && payload.repository.full_name == "Raiyajin/gymbro"
+      && payload.ref startsWith "refs/tags/v"
+      && payload.deleted == false
+  submit:
+    workflowTemplateRef:
+      name: gymbro-apk
+    arguments:
+      parameters:
+      - name: sha
+        valueFrom:
+          event: payload.after
+      - name: ref
+        valueFrom:
+          event: payload.ref
