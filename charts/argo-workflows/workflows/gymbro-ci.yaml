@@ -52,6 +52,9 @@ spec:
     container:
       image: rust:1-slim-bookworm
       workingDir: /src/backend
+      env:
+      # each parallel rustc/link of a test binary takes ~1Gi: unbounded, it was OOM-killed at 4Gi
+      - {name: CARGO_BUILD_JOBS, value: "2"}
       command: [sh, -euc]
       args:
       - |
@@ -61,7 +64,7 @@ spec:
         cargo test --locked
       resources:
         requests: {cpu: "1", memory: 2Gi}
-        limits: {memory: 4Gi}
+        limits: {memory: 5Gi}
 
   # Unit tests (sync logic, timer state) and lint; also used by gymbro-apk
   - name: android
