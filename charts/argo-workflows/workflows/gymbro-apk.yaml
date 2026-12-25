@@ -30,7 +30,7 @@ spec:
           usernameSecret: {name: github-pat, key: username}
           passwordSecret: {name: github-pat, key: token}
     container:
-      image: ghcr.io/cirruslabs/android-sdk:35
+      image: ghcr.io/cirruslabs/android-sdk:36
       workingDir: /src/android
       env:
       - name: REF
