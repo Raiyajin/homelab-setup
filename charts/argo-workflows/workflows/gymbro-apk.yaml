@@ -55,7 +55,7 @@ spec:
         code=$(( $(date +%s) / 60 ))
         ./gradlew --no-daemon -q :app:assembleRelease -PversionName="$version" -PversionCode="$code"
         apk=app/build/outputs/apk/release/app-release.apk
-        "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$apk" | grep "Signer #1 certificate DN"
+        "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs "$apk" | grep "Signer #1 certificate DN"
 
         api=https://api.github.com/repos/Raiyajin/gymbro
         auth="Authorization: Bearer $GITHUB_TOKEN"
